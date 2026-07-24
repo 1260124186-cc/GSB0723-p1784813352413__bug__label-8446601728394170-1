@@ -33,7 +33,8 @@ void Logger::error(const std::string& message) {
 
 void Logger::log(LogLevel level, const std::string& message) {
     if (!enabled_ || level < level_) return;
-    std::cout << "[" << getCurrentTime() << "] [" 
+    // 诊断日志统一写入 stderr，避免污染 stdout 上的报告（尤其 JSON 输出）
+    std::cerr << "[" << getCurrentTime() << "] ["
               << getLevelString(level) << "] " << message << std::endl;
 }
 

@@ -59,10 +59,10 @@ public:
 
 private:
     HashCalculator hashCalculator_;
-    
+
     // 哈希表：哈希值 -> [(病历ID, 起始位置, 子串内容)]
     std::unordered_map<uint64_t, std::vector<Substring>> hashTable_;
-    
+
     // 已添加的病历
     std::vector<MedicalRecord> records_;
 
@@ -77,10 +77,12 @@ private:
     /**
      * @brief 合并重叠的重复片段
      * @param fragments 原始重复片段列表
+     * @param content32 当前病历的UTF-32正文，用于重建合并片段的内容
      * @return 合并后的片段列表
      */
     std::vector<DuplicateFragment> mergeOverlappingFragments(
-        std::vector<DuplicateFragment>& fragments) const;
+        std::vector<DuplicateFragment>& fragments,
+        const std::u32string& content32) const;
 
     /**
      * @brief 计算重复率

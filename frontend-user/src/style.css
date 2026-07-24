@@ -43,11 +43,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 .stat-row { display: flex; flex-direction: column; }
 .stat-row span { font-size: 12px; color: #999; }
 .stat-row strong { font-size: 18px; color: #333; }
-.card-fragments { border-top: 1px dashed #ddd; padding-top: 12px; }
-.frag-item { display: flex; gap: 12px; padding: 6px 0; font-size: 13px; }
-.frag-pos { color: #1a5f4a; }
+.card-fragments { border-top: 1px dashed #ddd; padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.frag-item { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: #f8faf9; border-radius: 6px; font-size: 13px; }
+.frag-meta { display: flex; gap: 12px; flex-wrap: wrap; }
+.frag-pos { color: #1a5f4a; font-weight: 500; }
 .frag-len { color: #666; }
 .frag-src { color: #e65100; }
+.frag-preview { color: #555; font-size: 12px; line-height: 1.5; word-break: break-all; max-height: 3em; overflow: hidden; }
 .no-dup { color: #1a5f4a; font-size: 14px; }
 .empty-state { text-align: center; padding: 60px; }
 .empty-icon { font-size: 64px; margin-bottom: 16px; }
