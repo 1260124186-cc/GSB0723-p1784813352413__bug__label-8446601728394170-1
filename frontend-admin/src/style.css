@@ -60,11 +60,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 .empty-icon { font-size: 64px; margin-bottom: 16px; }
 .empty-state p { color: #999; margin-bottom: 20px; }
 .report-detail .report-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.fragments { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ddd; }
-.fragment { display: flex; gap: 16px; padding: 8px 12px; background: #fff; border-radius: 6px; margin-bottom: 6px; font-size: 13px; }
+.fragments { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ddd; display: flex; flex-direction: column; gap: 8px; }
+.fragment { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fff; border-radius: 6px; font-size: 13px; border-left: 3px solid #2d8b6e; }
+.frag-meta { display: flex; gap: 16px; flex-wrap: wrap; }
 .frag-pos { color: #1a5f4a; font-weight: 500; }
 .frag-len { color: #666; }
 .frag-src { color: #e65100; }
+.frag-content { color: #555; font-size: 12px; line-height: 1.6; background: #fafafa; padding: 6px 8px; border-radius: 4px; word-break: break-all; max-height: 4.8em; overflow: hidden; }
+.agg-sources { color: #1a5f4a; font-weight: 500; margin-top: 6px; }
+.no-dup { color: #999; margin-top: 8px; }
 .report-list { display: flex; flex-direction: column; gap: 16px; }
 .report-item { background: #f8faf9; border-radius: 12px; padding: 20px; border: 1px solid #e0efe8; }
 .report-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

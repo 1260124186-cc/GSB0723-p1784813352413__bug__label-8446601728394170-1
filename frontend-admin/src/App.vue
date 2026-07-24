@@ -34,7 +34,7 @@ function handleFileUpload(event) {
   const files = event.target.files
   newTask.files = []
   uploadedRecords.value = []
-  
+
   Array.from(files).forEach(file => {
     const reader = new FileReader()
     reader.onload = (e) => {
@@ -50,22 +50,20 @@ function handleFileUpload(event) {
   })
 }
 
-// 解析病历内容
+// 解析病历内容（与后端 RecordParser 保持一致的 ID 模式集合）
 function parseRecord(content) {
   const record = { id: '', content: '', rawContent: content }
-  // 提取病历ID
-  const idPatterns = ['病历ID：', '病历ID:', '病历号：', '病历号:']
+  const idPatterns = ['病历ID：', '病历ID:', '病历号：', '病历号:', 'ID：', 'ID:', '编号：', '编号:']
   for (const pattern of idPatterns) {
     const pos = content.indexOf(pattern)
     if (pos !== -1) {
       const start = pos + pattern.length
       let end = start
-      while (end < content.length && content[end] !== '\n' && content[end] !== '\r') end++
+      while (end < content.length && !'\n\r \t'.includes(content[end])) end++
       record.id = content.substring(start, end).trim()
       break
     }
   }
-  // 提取正文（从"主诉："开始）
   const mainPatterns = ['主诉：', '主诉:']
   for (const pattern of mainPatterns) {
     const pos = content.indexOf(pattern)
@@ -77,122 +75,154 @@ function parseRecord(content) {
   return record
 }
 
-// Rabin-Karp 滚动哈希
-const BASE = 31, MOD = 1000000007
-function computeHash(text, windowSize) {
-  let hash = 0
-  for (let i = 0; i < windowSize; i++) {
-    hash = (hash * BASE + text.charCodeAt(i)) % MOD
-  }
-  return hash
-}
+// Rabin-Karp 滚动哈希（参数与后端一致：base=31, mod=1e9+7）
+// 使用 BigInt 进行模运算，避免 JS Number 在 ~1e18 处丢精度导致跨位置匹配失败
+// （后端使用 uint64_t 精确计算，前端必须对齐）
+const BASE = 31n, MOD = 1000000007n
+const toCodePoints = (str) => Array.from(str)
+const cp = (chars, i) => BigInt(chars[i].codePointAt(0))
 
 function powerMod(base, exp, mod) {
-  let result = 1
+  let result = 1n
   base = base % mod
-  while (exp > 0) {
-    if (exp % 2 === 1) result = (result * base) % mod
-    exp = Math.floor(exp / 2)
+  while (exp > 0n) {
+    if (exp & 1n) result = (result * base) % mod
+    exp >>= 1n
     base = (base * base) % mod
   }
   return result
 }
 
-function rollHash(prevHash, oldChar, newChar, basePow) {
-  let hash = prevHash
-  const oldVal = (oldChar * basePow) % MOD
-  hash = (hash - oldVal + MOD) % MOD
-  hash = (hash * BASE + newChar) % MOD
+function computeHashAt(chars, start, ws) {
+  let hash = 0n
+  for (let i = 0; i < ws; i++) hash = (hash * BASE + cp(chars, start + i)) % MOD
   return hash
 }
 
-// 执行重复检测
+function rollHash(prevHash, oldCp, newCp, basePow) {
+  let h = (prevHash - (oldCp * basePow) % MOD + MOD) % MOD
+  return (h * BASE + newCp) % MOD
+}
+
+function splitSourceIds(joined) {
+  return new Set(joined.split(',').map(s => s.trim()).filter(Boolean))
+}
+function joinSourceIds(set) { return [...set].join(', ') }
+
+// 严格校验窗口大小：必须是 >=1 的整数，拒绝脏输入（空、非数字、小数、负数、NaN、Infinity）
+// 返回 { ok: true, value } 或 { ok: false, error }
+function validateWindowSize(ws) {
+  if (ws === null || ws === undefined || ws === '') return { ok: false, error: '窗口大小不能为空' }
+  const n = Number(ws)
+  if (!Number.isFinite(n)) return { ok: false, error: '窗口大小必须是数字' }
+  if (!Number.isInteger(n)) return { ok: false, error: '窗口大小必须是整数（得到: ' + ws + '）' }
+  if (n < 1) return { ok: false, error: '窗口大小必须 >= 1（得到: ' + ws + '）' }
+  return { ok: true, value: n }
+}
+
+// 执行重复检测（与后端 DuplicateDetector 逻辑对齐）
 function detectDuplicates(records, windowSize) {
+  // 防御性兜底：正常流程已在 UI 层校验，这里再保证无效值不会被悄悄当作 1
+  const v = validateWindowSize(windowSize)
+  const ws = v.ok ? v.value : 1
+  if (!v.ok) console.warn('detectDuplicates: invalid window size, fallback to 1:', v.error)
+  const basePow = powerMod(BASE, BigInt(ws - 1), MOD)
   const reports = []
-  const hashTable = new Map() // hash -> [{recordId, startPos, text}]
-  const basePow = powerMod(BASE, windowSize - 1, MOD)
-  
-  // 为所有病历生成子串哈希
+  const hashTable = new Map()
+
   records.forEach(record => {
-    const content = record.content
-    if (content.length < windowSize) return
-    
-    let hash = computeHash(content, windowSize)
-    const substrings = [{ recordId: record.id, startPos: 0, text: content.substring(0, windowSize), hash }]
-    
-    for (let i = 1; i <= content.length - windowSize; i++) {
-      hash = rollHash(hash, content.charCodeAt(i - 1), content.charCodeAt(i + windowSize - 1), basePow)
-      substrings.push({ recordId: record.id, startPos: i, text: content.substring(i, i + windowSize), hash })
+    const chars = toCodePoints(record.content)
+    if (chars.length < ws) return
+    let hash = computeHashAt(chars, 0, ws)
+    for (let i = 0; i <= chars.length - ws; i++) {
+      if (i > 0) hash = rollHash(hash, cp(chars, i - 1), cp(chars, i + ws - 1), basePow)
+      const text = chars.slice(i, i + ws).join('')
+      if (!hashTable.has(hash)) hashTable.set(hash, [])
+      hashTable.get(hash).push({ recordId: record.id, startPos: i, text })
     }
-    
-    substrings.forEach(sub => {
-      if (!hashTable.has(sub.hash)) hashTable.set(sub.hash, [])
-      hashTable.get(sub.hash).push(sub)
-    })
   })
-  
-  // 检测每个病历的重复
+
   records.forEach(record => {
-    const content = record.content
-    const report = { recordId: record.id, totalChars: content.length, duplicateRate: 0, fragments: [] }
-    
-    if (content.length < windowSize) { reports.push(report); return }
-    
-    let hash = computeHash(content, windowSize)
-    const fragments = []
-    
-    for (let i = 0; i <= content.length - windowSize; i++) {
-      if (i > 0) hash = rollHash(hash, content.charCodeAt(i - 1), content.charCodeAt(i + windowSize - 1), basePow)
-      
+    const chars = toCodePoints(record.content)
+    const report = { recordId: record.id, totalChars: chars.length, duplicateRate: 0, fragments: [] }
+    if (chars.length < ws) { reports.push(report); return }
+
+    let hash = computeHashAt(chars, 0, ws)
+    const rawFragments = []
+    for (let i = 0; i <= chars.length - ws; i++) {
+      if (i > 0) hash = rollHash(hash, cp(chars, i - 1), cp(chars, i + ws - 1), basePow)
+      const winText = chars.slice(i, i + ws).join('')
       const matches = hashTable.get(hash) || []
       for (const match of matches) {
         if (match.recordId === record.id) continue
-        const currentText = content.substring(i, i + windowSize)
-        if (currentText === match.text) {
-          fragments.push({ startPos: i, length: windowSize, sourceRecordId: match.recordId, content: currentText.substring(0, 50) + '...' })
-          break
+        if (winText === match.text) {
+          rawFragments.push({ startPos: i, length: ws, sourceRecordId: match.recordId })
         }
       }
     }
-    
-    // 合并重叠片段
-    report.fragments = mergeFragments(fragments)
+
+    report.fragments = mergeFragments(rawFragments, chars)
     const dupChars = report.fragments.reduce((sum, f) => sum + f.length, 0)
-    report.duplicateRate = content.length > 0 ? dupChars / content.length : 0
+    report.duplicateRate = chars.length > 0 ? dupChars / chars.length : 0
     reports.push(report)
   })
-  
+
   return reports
 }
 
-function mergeFragments(fragments) {
+// 合并重叠片段（与后端 mergeOverlappingFragments 对齐：严格重叠、Set 合并来源、重建内容）
+function mergeFragments(fragments, chars) {
   if (fragments.length === 0) return []
-  fragments.sort((a, b) => a.startPos - b.startPos)
+  fragments.sort((a, b) => a.startPos - b.startPos || a.length - b.length)
   const merged = [{ ...fragments[0] }]
   for (let i = 1; i < fragments.length; i++) {
     const last = merged[merged.length - 1]
     const curr = fragments[i]
-    if (curr.startPos <= last.startPos + last.length) {
-      last.length = Math.max(last.startPos + last.length, curr.startPos + curr.length) - last.startPos
-      if (!last.sourceRecordId.includes(curr.sourceRecordId)) last.sourceRecordId += ', ' + curr.sourceRecordId
+    const lastEnd = last.startPos + last.length
+    if (curr.startPos < lastEnd) {
+      last.length = Math.max(lastEnd, curr.startPos + curr.length) - last.startPos
+      const srcs = splitSourceIds(last.sourceRecordId)
+      splitSourceIds(curr.sourceRecordId).forEach(s => srcs.add(s))
+      last.sourceRecordId = joinSourceIds(srcs)
     } else {
       merged.push({ ...curr })
     }
   }
+  merged.forEach(f => {
+    const end = Math.min(f.startPos + f.length, chars.length)
+    f.content = chars.slice(f.startPos, end).join('')
+  })
   return merged
+}
+
+// 统计一份病历的去重来源集合（拆分逗号字符串，与后端汇总一致）
+function sourcesOf(report) {
+  const set = new Set()
+  report.fragments.forEach(f => splitSourceIds(f.sourceRecordId).forEach(s => set.add(s)))
+  return [...set].join(', ') || '无'
+}
+
+// 按字符数安全截断片段内容用于预览（与后端 truncateUtf8 一致）
+function previewContent(content) {
+  if (!content) return ''
+  const chars = Array.from(content)
+  return chars.length > 80 ? chars.slice(0, 80).join('') + '...' : content
 }
 
 // 开始检测任务
 function startDetection() {
   if (!newTask.name.trim()) { alert('请输入任务名称'); return }
   if (uploadedRecords.value.length === 0) { alert('请上传病历文件'); return }
-  
+
+  const wsCheck = validateWindowSize(newTask.windowSize)
+  if (!wsCheck.ok) { alert('检测窗口参数无效：' + wsCheck.error); return }
+
   newTask.status = 'running'
-  
+
   setTimeout(() => {
     const reports = detectDuplicates(uploadedRecords.value, newTask.windowSize)
     const avgRate = reports.length > 0 ? reports.reduce((s, r) => s + r.duplicateRate, 0) / reports.length : 0
-    
+
     const task = {
       id: 'TASK' + String(taskIdCounter.value++).padStart(3, '0'),
       name: newTask.name,
@@ -202,16 +232,16 @@ function startDetection() {
       createTime: new Date().toLocaleString('zh-CN'),
       reports: reports
     }
-    
+
     tasks.value.unshift(task)
     allReports.value = [...allReports.value, ...reports]
-    
+
     // 重置表单
     newTask.name = ''
     newTask.files = []
     newTask.status = 'idle'
     uploadedRecords.value = []
-    
+
     alert('检测完成！')
     activeMenu.value = '检测任务列表'
   }, 500)
@@ -229,13 +259,13 @@ function exportReport(task) {
   let content = `病历查重报告\n任务: ${task.name}\n时间: ${task.createTime}\n\n`
   task.reports.forEach(r => {
     content += `病历ID: ${r.recordId}\n总字符数: ${r.totalChars}\n重复率: ${(r.duplicateRate * 100).toFixed(2)}%\n`
-    content += `重复片段数: ${r.fragments.length}\n`
+    content += `重复片段数: ${r.fragments.length}\n重复来源: ${sourcesOf(r)}\n`
     r.fragments.forEach((f, i) => {
       content += `  片段${i+1}: 位置${f.startPos}, 长度${f.length}, 来源${f.sourceRecordId}\n`
     })
     content += '\n'
   })
-  
+
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -249,8 +279,8 @@ function exportReport(task) {
 function getStats() {
   const total = tasks.value.length
   const records = tasks.value.reduce((s, t) => s + t.recordCount, 0)
-  const avgRate = tasks.value.length > 0 
-    ? (tasks.value.reduce((s, t) => s + parseFloat(t.avgRate), 0) / tasks.value.length).toFixed(1) + '%' 
+  const avgRate = tasks.value.length > 0
+    ? (tasks.value.reduce((s, t) => s + parseFloat(t.avgRate), 0) / tasks.value.length).toFixed(1) + '%'
     : '0%'
   const running = tasks.value.filter(t => t.status === 'running').length
   return { total, records, avgRate, running }
@@ -329,8 +359,8 @@ function getStats() {
             </div>
             <div class="form-group">
               <label>检测窗口大小（字符）</label>
-              <input type="number" v-model.number="newTask.windowSize" min="10" max="500">
-              <span class="hint">建议100字符，值越小检测越严格</span>
+              <input type="number" v-model.number="newTask.windowSize" min="1" max="500">
+              <span class="hint">建议100字符，值越小检测越严格（最小1）</span>
             </div>
             <div class="form-group">
               <label>上传病历文件 *</label>
@@ -371,14 +401,19 @@ function getStats() {
                   <span :class="['rate', r.duplicateRate > 0.2 ? 'high' : 'low']">{{ (r.duplicateRate * 100).toFixed(2) }}%</span>
                 </div>
                 <div class="report-body">
-                  <p>总字符数: {{ r.totalChars }} | 重复片段: {{ r.fragments.length }}</p>
+                  <p>总字符数: {{ r.totalChars }} | 重复片段: {{ r.fragments.length }} | 重复率: {{ (r.duplicateRate * 100).toFixed(2) }}%</p>
+                  <p v-if="r.fragments.length > 0" class="agg-sources">重复来源: {{ sourcesOf(r) }}</p>
                   <div v-if="r.fragments.length > 0" class="fragments">
                     <div v-for="(f, i) in r.fragments" :key="i" class="fragment">
-                      <span class="frag-pos">位置 {{ f.startPos }}</span>
-                      <span class="frag-len">{{ f.length }}字符</span>
-                      <span class="frag-src">来源: {{ f.sourceRecordId }}</span>
+                      <div class="frag-meta">
+                        <span class="frag-pos">位置 {{ f.startPos }}</span>
+                        <span class="frag-len">{{ f.length }}字符</span>
+                        <span class="frag-src">来源: {{ f.sourceRecordId }}</span>
+                      </div>
+                      <div class="frag-content">{{ previewContent(f.content) }}</div>
                     </div>
                   </div>
+                  <p v-else class="no-dup">未发现重复片段</p>
                 </div>
               </div>
             </div>
