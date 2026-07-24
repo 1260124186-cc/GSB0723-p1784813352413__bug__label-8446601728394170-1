@@ -1,0 +1,42 @@
+services:
+  # 后端 - 中医病历重复检测核心服务
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tcm-backend
+    volumes:
+      - ./backend/records:/app/records:ro
+      - ./output:/app/output
+    restart: unless-stopped
+    # 后端无需对外暴露端口，容器内执行即可
+    networks:
+      - tcm-network
+
+  # 管理后台前端
+  frontend-admin:
+    build:
+      context: ./frontend-admin
+      dockerfile: Dockerfile
+    container_name: tcm-admin
+    ports:
+      - "8081:8081"
+    restart: unless-stopped
+    networks:
+      - tcm-network
+
+  # 用户端前端
+  frontend-user:
+    build:
+      context: ./frontend-user
+      dockerfile: Dockerfile
+    container_name: tcm-user
+    ports:
+      - "8082:8082"
+    restart: unless-stopped
+    networks:
+      - tcm-network
+
+networks:
+  tcm-network:
+    driver: bridge

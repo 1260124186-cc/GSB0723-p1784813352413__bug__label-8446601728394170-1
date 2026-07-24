@@ -1,0 +1,84 @@
+# ========================================
+# 中医病历查重系统 .gitignore
+# ========================================
+
+# ----------------
+# Backend (C++)
+# ----------------
+# 编译产物
+backend/build/
+backend/*.o
+backend/*.obj
+backend/tcm_detector
+backend/tcm_detector.exe
+
+# CMake临时文件
+backend/CMakeCache.txt
+backend/CMakeFiles/
+backend/cmake_install.cmake
+backend/Makefile.cmake
+
+# IDE配置
+backend/.vscode/
+backend/.idea/
+backend/*.vcxproj*
+backend/*.sln
+
+# 日志文件
+backend/*.log
+backend/logs/
+
+# 输出目录
+output/
+
+# ----------------
+# Frontend (Node.js/Vue)
+# ----------------
+# 依赖目录
+frontend-admin/node_modules/
+frontend-user/node_modules/
+
+# 构建产物
+frontend-admin/dist/
+frontend-user/dist/
+frontend-admin/build/
+frontend-user/build/
+
+# 环境配置
+frontend-admin/.env
+frontend-admin/.env.local
+frontend-admin/.env.*.local
+frontend-user/.env
+frontend-user/.env.local
+frontend-user/.env.*.local
+
+# IDE配置
+frontend-admin/.vscode/
+frontend-user/.vscode/
+frontend-admin/.idea/
+frontend-user/.idea/
+
+# 日志
+frontend-admin/*.log
+frontend-user/*.log
+frontend-admin/npm-debug.log*
+frontend-user/npm-debug.log*
+
+# ----------------
+# Docker
+# ----------------
+.docker/
+
+# ----------------
+# 系统文件
+# ----------------
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# 临时文件
+*.tmp
+*.temp
+*.bak
