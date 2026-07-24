@@ -19,7 +19,7 @@ public:
      * @brief 构造函数
      * @param windowSize 子串长度（默认100字符）
      */
-    explicit DuplicateDetector(size_t windowSize = 100);
+    explicit DuplicateDetector(size_t windowSize = kDefaultWindowSize);
 
     /**
      * @brief 添加病历到检测库
@@ -77,10 +77,12 @@ private:
     /**
      * @brief 合并重叠的重复片段
      * @param fragments 原始重复片段列表
+     * @param content32 当前病历的UTF-32正文内容（用于提取合并后的片段文本）
      * @return 合并后的片段列表
      */
     std::vector<DuplicateFragment> mergeOverlappingFragments(
-        std::vector<DuplicateFragment>& fragments) const;
+        std::vector<DuplicateFragment>& fragments,
+        const std::u32string& content32) const;
 
     /**
      * @brief 计算重复率

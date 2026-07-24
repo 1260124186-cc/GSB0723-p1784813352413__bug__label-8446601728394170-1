@@ -19,9 +19,9 @@ public:
      * @param base 哈希基数
      * @param mod 哈希模数
      */
-    explicit HashCalculator(size_t windowSize = 100, 
-                           uint64_t base = 31, 
-                           uint64_t mod = 1000000007);
+    explicit HashCalculator(size_t windowSize = kDefaultWindowSize, 
+                           uint64_t base = kHashBase, 
+                           uint64_t mod = kHashMod);
 
     /**
      * @brief 计算字符串的初始哈希值

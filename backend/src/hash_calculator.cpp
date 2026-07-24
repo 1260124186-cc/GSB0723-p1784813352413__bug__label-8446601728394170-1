@@ -9,7 +9,15 @@
 namespace tcm {
 
 HashCalculator::HashCalculator(size_t windowSize, uint64_t base, uint64_t mod)
-    : windowSize_(windowSize), base_(base), mod_(mod) {
+    : base_(base), mod_(mod) {
+    // 在构造函数入口统一校验窗口大小，保证全链路一致
+    if (windowSize < kMinWindowSize) {
+        windowSize_ = kMinWindowSize;
+    } else if (windowSize > kMaxWindowSize) {
+        windowSize_ = kMaxWindowSize;
+    } else {
+        windowSize_ = windowSize;
+    }
     // 预计算 base^(windowSize-1) mod mod
     basePow_ = powerMod(base_, windowSize_ - 1, mod_);
     LOG_DEBUG("哈希计算器初始化: 窗口大小=" + std::to_string(windowSize_) + 
