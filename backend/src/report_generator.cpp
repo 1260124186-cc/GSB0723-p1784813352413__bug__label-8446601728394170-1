@@ -42,7 +42,7 @@ std::string ReportGenerator::generateConsoleReport(const DuplicateReport& report
     oss << "重复率: " << formatPercentage(report.duplicateRate) << "\n";
     oss << "重复片段数: " << report.fragments.size() << "\n";
     oss << "----------------------------------------\n";
-    
+
     if (report.fragments.empty()) {
         oss << "未发现重复片段\n";
     } else {
@@ -52,7 +52,7 @@ std::string ReportGenerator::generateConsoleReport(const DuplicateReport& report
             oss << "\n[片段 " << idx++ << "]\n";
             oss << "  起始位置: " << frag.startPos << "\n";
             oss << "  长度: " << frag.length << " 字符\n";
-            oss << "  来源病历: " << frag.sourceRecordId << "\n";
+            oss << "  来源病历: " << frag.sourcesJoined() << "\n";
             // 截取内容预览（最多50字符）
             std::string preview = frag.content;
             if (preview.length() > 150) {
@@ -71,19 +71,22 @@ std::string ReportGenerator::generateSummaryReport(const std::vector<DuplicateRe
     oss << "║        病历查重汇总报告                  ║\n";
     oss << "╚══════════════════════════════════════════╝\n\n";
     oss << "检测病历总数: " << reports.size() << "\n\n";
-    
+
     for (const auto& report : reports) {
         oss << "┌──────────────────────────────────────────┐\n";
         oss << "│ 病历ID: " << report.recordId << "\n";
         oss << "│ 总字符数: " << report.totalChars << "\n";
         oss << "│ 重复率: " << formatPercentage(report.duplicateRate) << "\n";
         oss << "│ 重复片段数: " << report.fragments.size() << "\n";
-        
+
         if (!report.fragments.empty()) {
             oss << "│ 重复来源: ";
+            // 汇总所有片段的来源ID（逐个ID并入集合，避免把拼接串当作单一元素
+            // 导致同一来源重复出现或串台）
             std::set<std::string> sources;
             for (const auto& frag : report.fragments) {
-                sources.insert(frag.sourceRecordId);
+                sources.insert(frag.sourceRecordIds.begin(),
+                               frag.sourceRecordIds.end());
             }
             bool first = true;
             for (const auto& src : sources) {
@@ -110,7 +113,7 @@ bool ReportGenerator::saveReportToFile(const DuplicateReport& report, const std:
     return true;
 }
 
-bool ReportGenerator::saveSummaryToFile(const std::vector<DuplicateReport>& reports, 
+bool ReportGenerator::saveSummaryToFile(const std::vector<DuplicateReport>& reports,
                                         const std::string& filePath) {
     std::ofstream file(filePath);
     if (!file.is_open()) {
@@ -131,13 +134,13 @@ std::string ReportGenerator::generateJsonReport(const DuplicateReport& report) {
     oss << "  \"duplicateRate\": " << std::fixed << std::setprecision(4) << report.duplicateRate << ",\n";
     oss << "  \"duplicateRatePercent\": \"" << formatPercentage(report.duplicateRate) << "\",\n";
     oss << "  \"fragments\": [\n";
-    
+
     for (size_t i = 0; i < report.fragments.size(); ++i) {
         const auto& frag = report.fragments[i];
         oss << "    {\n";
         oss << "      \"startPos\": " << frag.startPos << ",\n";
         oss << "      \"length\": " << frag.length << ",\n";
-        oss << "      \"sourceRecordId\": \"" << escapeJson(frag.sourceRecordId) << "\",\n";
+        oss << "      \"sourceRecordId\": \"" << escapeJson(frag.sourcesJoined()) << "\",\n";
         std::string preview = frag.content.length() > 100 ? frag.content.substr(0, 100) + "..." : frag.content;
         oss << "      \"contentPreview\": \"" << escapeJson(preview) << "\"\n";
         oss << "    }" << (i < report.fragments.size() - 1 ? "," : "") << "\n";

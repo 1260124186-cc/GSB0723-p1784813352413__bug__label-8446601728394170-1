@@ -63,6 +63,65 @@ make all
 # 示例病历 record_001.txt 和 record_002.txt 存在相同的"主诉"内容，应检测出重复
 ```
 
+### 测试1b：多来源 / 相似编号回归样例（可稳定复现）
+
+`backend/records_repro/` 提供了一组能稳定复现历史缺陷的样例：三份病历共享同一段"主诉"内容，且病历编号存在子串关系（`TCM1` 是 `TCM12` 的子串）。
+
+```bash
+cd backend
+make all
+./tcm_detector ./records_repro -w 50
+```
+
+预期（修复后）：每份病历的"重复来源"都应完整、去重且互不串台。
+
+| 病历ID | 重复率 | 重复来源 |
+|--------|--------|----------|
+| TCM1   | 43.89% | TCM12, TCM99 |
+| TCM12  | 56.93% | TCM1, TCM99 |
+| TCM99  | 62.16% | TCM1, TCM12 |
+
+历史缺陷表现：`TCM1` 因是 `TCM12` 的子串被误判为"已包含"而丢失，或被拼接成同一来源导致串台。
+
+窗口参数边界校验（非正整数直接报错退出，避免结果失真）：
+
+```bash
+./tcm_detector ./records_repro -w 0      # 错误: 窗口大小必须为正整数
+./tcm_detector ./records_repro -w abc    # 错误: 无效的窗口大小参数
+```
+
+### 测试1c：参数严格失败路径 + 多来源回归样例
+
+`backend/records_regression/` 提供一组更完整的回归样例：`TCM1 ⊂ TCM12 ⊂ TCM123`（编号互为子串）与 `TCM9` 共享同一段主诉正文（多来源重叠），`TCM200` 为无重复对照，`TCM9`/`TCM12` 正文过短用于覆盖长度不足分支。
+
+参数解析为**严格失败路径**：缺参、未知选项、非正整数、超大值都直接报错退出（返回非零），不再静默沿用默认值：
+
+```bash
+cd backend && make all
+./tcm_detector ./records_regression -w          # 错误: 选项 -w 缺少参数（窗口大小）
+./tcm_detector ./records_regression -o          # 错误: 选项 -o 缺少参数（输出文件路径）
+./tcm_detector ./records_regression -x          # 错误: 未知选项: -x
+./tcm_detector ./records_regression -w 0        # 错误: 窗口大小必须为正整数
+./tcm_detector ./records_regression -w abc      # 错误: 无效的窗口大小参数
+./tcm_detector ./records_regression -w 99999999999999999999   # 错误: 无效的窗口大小参数（超大值溢出）
+```
+
+正常检测（`-w 50`）预期结果，汇总 / JSON / 命令行输出与前端展示完全一致：
+
+| 病历ID | 重复率 | 重复来源（按ID字典序） |
+|--------|--------|------------------------|
+| TCM1   | 65.34% | TCM12, TCM123, TCM9 |
+| TCM12  | 69.28% | TCM1, TCM123, TCM9 |
+| TCM123 | 68.45% | TCM1, TCM12, TCM9 |
+| TCM9   | 69.28% | TCM1, TCM12, TCM123 |
+| TCM200 | 0.00%  | （无重复） |
+
+```bash
+./tcm_detector ./records_regression -w 50                        # 命令行汇总
+./tcm_detector ./records_regression -w 50 -j                     # JSON，sourceRecordId 字段与汇总来源一致
+./tcm_detector ./records_regression -w 50 -o report.txt          # 文件汇总
+```
+
 ### 测试2：工程化部署验证
 
 ```bash

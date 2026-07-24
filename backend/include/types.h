@@ -7,6 +7,7 @@
 
 #include <string>
 #include <vector>
+#include <set>
 #include <cstdint>
 
 namespace tcm {
@@ -30,8 +31,22 @@ struct Substring {
 struct DuplicateFragment {
     size_t startPos;          // 在当前病历中的起始位置
     size_t length;            // 重复片段长度（字符数）
-    std::string sourceRecordId; // 来源病历ID
+    // 来源病历ID集合（一个片段可能同时匹配多份来源病历，使用有序集合精确去重，
+    // 避免用逗号拼接字符串+子串包含判断导致的来源串台/丢失/误合并）
+    std::set<std::string> sourceRecordIds;
     std::string content;      // 重复内容
+
+    // 返回来源ID的可读拼接（按ID字典序，稳定输出）
+    std::string sourcesJoined() const {
+        std::string result;
+        bool first = true;
+        for (const auto& id : sourceRecordIds) {
+            if (!first) result += ", ";
+            result += id;
+            first = false;
+        }
+        return result;
+    }
 };
 
 // 查重报告

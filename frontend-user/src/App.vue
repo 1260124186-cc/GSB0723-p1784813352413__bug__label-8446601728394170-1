@@ -63,14 +63,18 @@ function rollHash(prev, oldC, newC, basePow) {
 
 function detectDuplicates() {
   if (uploadedRecords.value.length === 0) { alert('请先上传病历文件'); return }
+  // 校验窗口大小：必须为正整数，避免 0/负值/非法值导致结果失真
+  if (!Number.isInteger(windowSize.value) || windowSize.value <= 0) {
+    alert('检测窗口必须为正整数'); return
+  }
   isDetecting.value = true
-  
+
   setTimeout(() => {
     const ws = windowSize.value
     const hashTable = new Map()
     const basePow = powerMod(BASE, ws - 1, MOD)
     const results = []
-    
+
     uploadedRecords.value.forEach(record => {
       const content = record.content
       if (content.length < ws) return
@@ -82,34 +86,40 @@ function detectDuplicates() {
         hashTable.get(hash).push({ recordId: record.id, startPos: i, text })
       }
     })
-    
+
     uploadedRecords.value.forEach(record => {
       const content = record.content
       const report = { recordId: record.id, totalChars: content.length, duplicateRate: 0, fragments: [] }
       if (content.length < ws) { results.push(report); return }
-      
+
       let hash = computeHash(content, ws)
       const frags = []
       for (let i = 0; i <= content.length - ws; i++) {
         if (i > 0) hash = rollHash(hash, content.charCodeAt(i-1), content.charCodeAt(i+ws-1), basePow)
         const matches = hashTable.get(hash) || []
+        const text = content.substring(i, i+ws)
+        // 收集该位置命中的所有来源病历（不能在首个命中后 break，避免丢来源）
+        const posSources = []
         for (const m of matches) {
           if (m.recordId === record.id) continue
-          if (content.substring(i, i+ws) === m.text) {
-            frags.push({ startPos: i, length: ws, sourceRecordId: m.recordId, content: m.text.substring(0,30)+'...' })
-            break
-          }
+          if (text === m.text && !posSources.includes(m.recordId)) posSources.push(m.recordId)
+        }
+        if (posSources.length > 0) {
+          frags.push({ startPos: i, length: ws, sourceRecordIds: posSources, content: text.substring(0,30)+'...' })
         }
       }
-      // 合并
+      // 合并重叠片段：来源ID取并集精确去重（与后端一致，避免丢来源）
       if (frags.length > 0) {
         frags.sort((a,b) => a.startPos - b.startPos)
-        const merged = [{ ...frags[0] }]
+        const merged = [{ ...frags[0], sourceRecordIds: [...frags[0].sourceRecordIds] }]
         for (let i = 1; i < frags.length; i++) {
           const last = merged[merged.length-1], curr = frags[i]
           if (curr.startPos <= last.startPos + last.length) {
             last.length = Math.max(last.startPos + last.length, curr.startPos + curr.length) - last.startPos
-          } else merged.push({ ...curr })
+            for (const id of curr.sourceRecordIds) {
+              if (!last.sourceRecordIds.includes(id)) last.sourceRecordIds.push(id)
+            }
+          } else merged.push({ ...curr, sourceRecordIds: [...curr.sourceRecordIds] })
         }
         report.fragments = merged
       }
@@ -117,7 +127,7 @@ function detectDuplicates() {
       report.duplicateRate = content.length > 0 ? dupChars / content.length : 0
       results.push(report)
     })
-    
+
     reports.value = results
     isDetecting.value = false
     activeTab.value = 'report'
@@ -128,7 +138,7 @@ function exportAllReports() {
   let content = '病历查重报告\n生成时间: ' + new Date().toLocaleString('zh-CN') + '\n\n'
   reports.value.forEach(r => {
     content += `病历ID: ${r.recordId}\n总字符数: ${r.totalChars}\n重复率: ${(r.duplicateRate*100).toFixed(2)}%\n重复片段: ${r.fragments.length}\n`
-    r.fragments.forEach((f,i) => content += `  ${i+1}. 位置${f.startPos}, ${f.length}字符, 来源${f.sourceRecordId}\n`)
+    r.fragments.forEach((f,i) => content += `  ${i+1}. 位置${f.startPos}, ${f.length}字符, 来源${[...f.sourceRecordIds].sort().join(', ')}\n`)
     content += '\n'
   })
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
@@ -213,7 +223,7 @@ function exportAllReports() {
                 <div v-for="(f, i) in r.fragments" :key="i" class="frag-item">
                   <span class="frag-pos">位置 {{ f.startPos }}</span>
                   <span class="frag-len">{{ f.length }}字符</span>
-                  <span class="frag-src">← {{ f.sourceRecordId }}</span>
+                  <span class="frag-src">← {{ [...f.sourceRecordIds].sort().join(', ') }}</span>
                 </div>
               </div>
               <div v-else class="no-dup">✅ 无重复内容</div>
