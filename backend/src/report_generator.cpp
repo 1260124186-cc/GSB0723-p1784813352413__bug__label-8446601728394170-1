@@ -11,6 +11,27 @@
 
 namespace tcm {
 
+// 按字符数安全截断UTF-8字符串，不会切断多字节字符
+static std::string utf8Truncate(const std::string& str, size_t maxChars) {
+    if (str.empty()) return str;
+    size_t charCount = 0;
+    size_t bytePos = 0;
+    while (bytePos < str.length() && charCount < maxChars) {
+        unsigned char c = static_cast<unsigned char>(str[bytePos]);
+        size_t charLen = 1;
+        if ((c & 0x80) == 0) charLen = 1;
+        else if ((c & 0xE0) == 0xC0) charLen = 2;
+        else if ((c & 0xF0) == 0xE0) charLen = 3;
+        else if ((c & 0xF8) == 0xF0) charLen = 4;
+        else charLen = 1;
+        if (bytePos + charLen > str.length()) break;
+        bytePos += charLen;
+        charCount++;
+    }
+    if (bytePos >= str.length()) return str;
+    return str.substr(0, bytePos) + "...";
+}
+
 std::string ReportGenerator::formatPercentage(double rate) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2) << (rate * 100) << "%";
@@ -53,11 +74,8 @@ std::string ReportGenerator::generateConsoleReport(const DuplicateReport& report
             oss << "  起始位置: " << frag.startPos << "\n";
             oss << "  长度: " << frag.length << " 字符\n";
             oss << "  来源病历: " << frag.sourceRecordId << "\n";
-            // 截取内容预览（最多50字符）
-            std::string preview = frag.content;
-            if (preview.length() > 150) {
-                preview = preview.substr(0, 150) + "...";
-            }
+            // 截取内容预览（最多50字符，UTF-8安全）
+            std::string preview = utf8Truncate(frag.content, 50);
             oss << "  内容预览: " << preview << "\n";
         }
     }
@@ -81,10 +99,7 @@ std::string ReportGenerator::generateSummaryReport(const std::vector<DuplicateRe
         
         if (!report.fragments.empty()) {
             oss << "│ 重复来源: ";
-            std::set<std::string> sources;
-            for (const auto& frag : report.fragments) {
-                sources.insert(frag.sourceRecordId);
-            }
+            std::set<std::string> sources = collectAllSources(report.fragments);
             bool first = true;
             for (const auto& src : sources) {
                 if (!first) oss << ", ";
@@ -138,7 +153,7 @@ std::string ReportGenerator::generateJsonReport(const DuplicateReport& report) {
         oss << "      \"startPos\": " << frag.startPos << ",\n";
         oss << "      \"length\": " << frag.length << ",\n";
         oss << "      \"sourceRecordId\": \"" << escapeJson(frag.sourceRecordId) << "\",\n";
-        std::string preview = frag.content.length() > 100 ? frag.content.substr(0, 100) + "..." : frag.content;
+        std::string preview = utf8Truncate(frag.content, 100);
         oss << "      \"contentPreview\": \"" << escapeJson(preview) << "\"\n";
         oss << "    }" << (i < report.fragments.size() - 1 ? "," : "") << "\n";
     }

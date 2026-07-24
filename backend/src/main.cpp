@@ -12,6 +12,8 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <cstdlib>
+#include <stdexcept>
 
 using namespace tcm;
 
@@ -20,7 +22,8 @@ void printUsage(const char* programName) {
     std::cout << "========================================\n";
     std::cout << "用法: " << programName << " <病历目录路径> [选项]\n\n";
     std::cout << "选项:\n";
-    std::cout << "  -w <窗口大小>  子串长度，默认100字符\n";
+    std::cout << "  -w <窗口大小>  子串长度(" << kMinWindowSize << "-" << kMaxWindowSize 
+              << "，默认" << kDefaultWindowSize << "字符)\n";
     std::cout << "  -o <输出文件>  保存报告到文件\n";
     std::cout << "  -j             输出JSON格式\n";
     std::cout << "  -v             详细日志模式\n";
@@ -31,11 +34,48 @@ void printUsage(const char* programName) {
     std::cout << "  " << programName << " ./records -j -o report.json\n";
 }
 
+// 安全解析窗口大小参数，处理非法输入
+static bool parseWindowSize(const char* arg, size_t& outValue, std::string& errorMsg) {
+    if (arg == nullptr || arg[0] == '\0') {
+        errorMsg = "窗口大小参数为空";
+        return false;
+    }
+    std::string s(arg);
+    // 拒绝以 '-' 开头的负数或其他非法前缀
+    if (s[0] == '-') {
+        errorMsg = "窗口大小不能为负数: " + s;
+        return false;
+    }
+    // 确保全为数字
+    for (char c : s) {
+        if (c < '0' || c > '9') {
+            errorMsg = "窗口大小包含非法字符: " + s;
+            return false;
+        }
+    }
+    try {
+        unsigned long long val = std::stoull(s);
+        if (val < static_cast<unsigned long long>(kMinWindowSize)) {
+            errorMsg = "窗口大小必须 >= " + std::to_string(kMinWindowSize) + "，当前值: " + s;
+            return false;
+        }
+        if (val > static_cast<unsigned long long>(kMaxWindowSize)) {
+            errorMsg = "窗口大小必须 <= " + std::to_string(kMaxWindowSize) + "，当前值: " + s;
+            return false;
+        }
+        outValue = static_cast<size_t>(val);
+    } catch (const std::exception&) {
+        errorMsg = "窗口大小解析失败: " + s;
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     // 默认参数
     std::string recordDir = "./records";
     std::string outputFile = "";
-    size_t windowSize = 100;
+    size_t windowSize = kDefaultWindowSize;
     bool jsonOutput = false;
     bool verbose = false;
 
@@ -50,8 +90,16 @@ int main(int argc, char* argv[]) {
         if (arg == "-h" || arg == "--help") {
             printUsage(argv[0]);
             return 0;
-        } else if (arg == "-w" && i + 1 < argc) {
-            windowSize = std::stoul(argv[++i]);
+        } else if (arg == "-w") {
+            if (i + 1 >= argc) {
+                std::cerr << "错误：-w 选项需要指定窗口大小参数\n";
+                return 1;
+            }
+            std::string err;
+            if (!parseWindowSize(argv[++i], windowSize, err)) {
+                std::cerr << "错误：" << err << std::endl;
+                return 1;
+            }
         } else if (arg == "-o" && i + 1 < argc) {
             outputFile = argv[++i];
         } else if (arg == "-j") {
@@ -60,6 +108,8 @@ int main(int argc, char* argv[]) {
             verbose = true;
         } else if (arg[0] != '-') {
             recordDir = arg;
+        } else {
+            std::cerr << "警告：未知选项 " << arg << "，已忽略\n";
         }
     }
     
@@ -84,7 +134,7 @@ int main(int argc, char* argv[]) {
     
     LOG_INFO("成功加载 " + std::to_string(records.size()) + " 份病历");
     
-    // 创建检测器并添加病历
+    // 创建检测器并添加病历（窗口大小已在 HashCalculator 内部再次校验，双保险）
     DuplicateDetector detector(windowSize);
     detector.addRecords(records);
     
